@@ -16,8 +16,8 @@ type ProvisionerMetadata struct {
 }
 
 type GenericMaptProvisioner interface {
-	Provision(cluster *MaptCluster) (*ClusterProvisionerMetadata, error)
-	Deprovision(cluster *MaptCluster) error
+	Provision(ctx context.Context, cluster *MaptCluster) (*ClusterProvisionerMetadata, error)
+	Deprovision(ctx context.Context, cluster *MaptCluster) error
 }
 
 type maptProvisioner struct {
@@ -41,14 +41,14 @@ func NewGenericMaptProvisioner(ctx context.Context, c client.Client) (GenericMap
 	}, nil
 }
 
-func (p *maptProvisioner) Provision(cluster *MaptCluster) (*ClusterProvisionerMetadata, error) {
+func (p *maptProvisioner) Provision(ctx context.Context, cluster *MaptCluster) (*ClusterProvisionerMetadata, error) {
 	switch cluster.Type {
 	case OpenshiftClusterType:
 		ocp, err := getOpenshift(cluster.Object)
 		if err != nil {
 			return nil, err
 		}
-		metadata, err := p.openshiftProv.Provision(ocp)
+		metadata, err := p.openshiftProv.Provision(ctx, ocp)
 		if err != nil {
 			return nil, fmt.Errorf("failed to provision OpenShift cluster: %w", err)
 		}
@@ -62,7 +62,7 @@ func (p *maptProvisioner) Provision(cluster *MaptCluster) (*ClusterProvisionerMe
 		if err != nil {
 			return nil, err
 		}
-		kindMetadata, err := p.kindProv.Provision(kind)
+		kindMetadata, err := p.kindProv.Provision(ctx, kind)
 		if err != nil {
 			return nil, fmt.Errorf("failed to provision Kind cluster: %w", err)
 		}
@@ -76,21 +76,21 @@ func (p *maptProvisioner) Provision(cluster *MaptCluster) (*ClusterProvisionerMe
 	}
 }
 
-func (p *maptProvisioner) Deprovision(cluster *MaptCluster) error {
+func (p *maptProvisioner) Deprovision(ctx context.Context, cluster *MaptCluster) error {
 	switch cluster.Type {
 	case OpenshiftClusterType:
 		ocp, err := getOpenshift(cluster.Object)
 		if err != nil {
 			return err
 		}
-		return p.openshiftProv.Deprovision(ocp)
+		return p.openshiftProv.Deprovision(ctx, ocp)
 
 	case KindClusterType:
 		kind, err := getKind(cluster.Object)
 		if err != nil {
 			return err
 		}
-		return p.kindProv.Deprovision(kind)
+		return p.kindProv.Deprovision(ctx, kind)
 
 	default:
 		return fmt.Errorf("unsupported cluster type: %s", cluster.Type)

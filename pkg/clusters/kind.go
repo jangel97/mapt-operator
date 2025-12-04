@@ -1,33 +1,36 @@
 package clusters
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 
 	"github.com/mapt-oss/mapt-operator/api/v1alpha1"
-	"github.com/redhat-developer/mapt/pkg/manager/context"
+	maptcontext "github.com/redhat-developer/mapt/pkg/manager/context"
 	instancetypes "github.com/redhat-developer/mapt/pkg/provider/api/compute-request"
+	spotTypes "github.com/redhat-developer/mapt/pkg/provider/api/spot"
 	"github.com/redhat-developer/mapt/pkg/provider/aws/action/kind"
+	utilKind "github.com/redhat-developer/mapt/pkg/targets/service/kind"
 )
 
 type KindProvisioner interface {
-	Provision(cluster *v1alpha1.Kind) (*KindMetadata, error)
-	Deprovision(cluster *v1alpha1.Kind) error
+	Provision(ctx context.Context, cluster *v1alpha1.Kind) (*KindMetadata, error)
+	Deprovision(ctx context.Context, cluster *v1alpha1.Kind) error
 }
 
 type kindClusterProvisioner struct {
 	CloudCredentials *ProvisionCloudCredentials
 }
 
-func (p *kindClusterProvisioner) Provision(cluster *v1alpha1.Kind) (*KindMetadata, error) {
+func (p *kindClusterProvisioner) Provision(ctx context.Context, cluster *v1alpha1.Kind) (*KindMetadata, error) {
 	if cluster.Status.ProvisionId == nil || *cluster.Status.ProvisionId == "" {
 		return nil, fmt.Errorf("missing or empty Status.ProvisionId")
 	}
 
-	if _, ok := kind.KindK8sVersions[cluster.Spec.KindClusterConfig.KubernetesVersion]; !ok {
+	if _, ok := utilKind.KindK8sVersions[cluster.Spec.KindClusterConfig.KubernetesVersion]; !ok {
 		var supported []string
-		for version := range kind.KindK8sVersions {
+		for version := range utilKind.KindK8sVersions {
 			supported = append(supported, version)
 		}
 		return nil, fmt.Errorf(
@@ -42,20 +45,23 @@ func (p *kindClusterProvisioner) Provision(cluster *v1alpha1.Kind) (*KindMetadat
 		return nil, fmt.Errorf("failed to create provision directory: %w", err)
 	}
 
-	ctxArgs := &context.ContextArgs{
-		ProjectName:           cluster.Name,
-		BackedURL:             p.buildBackendURL(provisionID),
-		SpotPriceIncreaseRate: *cluster.Spec.MachineConfig.SpotPriceIncreasePercentage,
-		Tags:                  cluster.Spec.MachineConfig.Tags,
-		ForceDestroy:          true,
+	ctxArgs := &maptcontext.ContextArgs{
+		Context:      ctx,
+		ProjectName:  cluster.Name,
+		BackedURL:    p.buildBackendURL(provisionID),
+		Tags:         cluster.Spec.MachineConfig.Tags,
+		ForceDestroy: true,
 	}
 
-	kindArgs := &kind.KindArgs{
+	kindArgs := &utilKind.KindArgs{
 		Prefix:         cluster.Name,
 		Arch:           cluster.Spec.MachineConfig.Architecture,
 		ComputeRequest: p.buildComputeRequest(cluster),
 		Version:        cluster.Spec.KindClusterConfig.KubernetesVersion,
-		Spot:           true,
+		Spot: &spotTypes.SpotArgs{
+			Spot:         true,
+			IncreaseRate: *cluster.Spec.MachineConfig.SpotPriceIncreasePercentage,
+		},
 	}
 
 	kindMetadataResults, err := kind.Create(ctxArgs, kindArgs)
@@ -63,21 +69,27 @@ func (p *kindClusterProvisioner) Provision(cluster *v1alpha1.Kind) (*KindMetadat
 		return nil, fmt.Errorf("failed to create kind cluster: %w", err)
 	}
 
+	// Handle pointer fields from KindResults
+	var spotPrice float64
+	if kindMetadataResults.SpotPrice != nil {
+		spotPrice = *kindMetadataResults.SpotPrice
+	}
+
 	return &KindMetadata{
-		Username:   kindMetadataResults.Username,
-		PrivateKey: kindMetadataResults.PrivateKey,
-		Host:       kindMetadataResults.Host,
-		Kubeconfig: kindMetadataResults.Kubeconfig,
-		SpotPrice:  *kindMetadataResults.SpotPrice,
+		Username:   *kindMetadataResults.Username,
+		PrivateKey: *kindMetadataResults.PrivateKey,
+		Host:       *kindMetadataResults.Host,
+		Kubeconfig: *kindMetadataResults.Kubeconfig,
+		SpotPrice:  spotPrice,
 	}, nil
 }
 
-func (p *kindClusterProvisioner) Deprovision(cluster *v1alpha1.Kind) error {
-	return kind.Destroy(&context.ContextArgs{
-		ProjectName:           cluster.Name,
-		BackedURL:             p.buildBackendURL(*cluster.Status.ProvisionId),
-		SpotPriceIncreaseRate: *cluster.Spec.MachineConfig.SpotPriceIncreasePercentage,
-		ForceDestroy:          true,
+func (p *kindClusterProvisioner) Deprovision(ctx context.Context, cluster *v1alpha1.Kind) error {
+	return kind.Destroy(&maptcontext.ContextArgs{
+		Context:      ctx,
+		ProjectName:  cluster.Name,
+		BackedURL:    p.buildBackendURL(*cluster.Status.ProvisionId),
+		ForceDestroy: true,
 	})
 }
 

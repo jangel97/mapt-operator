@@ -144,7 +144,7 @@ func (a *adapter) provisionClusterResources() (controller.OperationResult, error
 		}
 	}
 
-	provisionMetadata, provisionErr := a.provisioner.Provision(&clusters.MaptCluster{
+	provisionMetadata, provisionErr := a.provisioner.Provision(a.ctx, &clusters.MaptCluster{
 		Type:   clusters.KindClusterType,
 		Object: a.kind,
 	})
@@ -241,7 +241,7 @@ func (a *adapter) finalizeKind() error {
 		return err
 	}
 
-	if err := a.provisioner.Deprovision(&clusters.MaptCluster{
+	if err := a.provisioner.Deprovision(a.ctx, &clusters.MaptCluster{
 		Type:   clusters.KindClusterType,
 		Object: a.kind,
 	}); err != nil {

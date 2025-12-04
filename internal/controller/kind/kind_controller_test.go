@@ -105,7 +105,7 @@ var _ = Describe("KindReconciler", func() {
 			DeferCleanup(os.Remove, tempFile.Name())
 			Expect(tempFile.Close()).To(Succeed())
 
-			mockProv.MockProvision = func(cluster *clusters.MaptCluster) (*clusters.ClusterProvisionerMetadata, error) {
+			mockProv.MockProvision = func(ctx context.Context, cluster *clusters.MaptCluster) (*clusters.ClusterProvisionerMetadata, error) {
 				return &clusters.ClusterProvisionerMetadata{
 					Type: clusters.KindClusterType,
 					KindMetadata: &clusters.KindMetadata{
@@ -142,7 +142,7 @@ var _ = Describe("KindReconciler", func() {
 
 		It("should update the status to Failed if provisioning fails", func() {
 			// 1. Setup
-			mockProv.MockProvision = func(cluster *clusters.MaptCluster) (*clusters.ClusterProvisionerMetadata, error) {
+			mockProv.MockProvision = func(ctx context.Context, cluster *clusters.MaptCluster) (*clusters.ClusterProvisionerMetadata, error) {
 				return &clusters.ClusterProvisionerMetadata{
 					Type: clusters.KindClusterType,
 					KindMetadata: &clusters.KindMetadata{
@@ -187,7 +187,7 @@ var _ = Describe("KindReconciler", func() {
 			reconciler.Client = fakeClient
 
 			deprovisionCalled := false
-			mockProv.MockDeprovision = func(cluster *clusters.MaptCluster) error {
+			mockProv.MockDeprovision = func(ctx context.Context, cluster *clusters.MaptCluster) error {
 				deprovisionCalled = true
 				return nil
 			}

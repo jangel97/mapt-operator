@@ -108,7 +108,7 @@ var _ = Describe("Kind Adapter (Unit Tests)", func() {
 			kindObj.ObjectMeta.Finalizers = []string{metadata.KindFinalizer}
 			kindObj.Status.ProvisionId = &provisionID
 
-			mockProv.MockDeprovision = func(cluster *clusters.MaptCluster) error {
+			mockProv.MockDeprovision = func(ctx context.Context, cluster *clusters.MaptCluster) error {
 				return nil
 			}
 
@@ -134,7 +134,7 @@ var _ = Describe("Kind Adapter (Unit Tests)", func() {
 				WithObjects(kindObj).
 				Build()
 
-			mockProv.MockProvision = func(cluster *clusters.MaptCluster) (*clusters.ClusterProvisionerMetadata, error) {
+			mockProv.MockProvision = func(ctx context.Context, cluster *clusters.MaptCluster) (*clusters.ClusterProvisionerMetadata, error) {
 				Fail("Provision should not be called")
 				return nil, nil
 			}
@@ -146,7 +146,7 @@ var _ = Describe("Kind Adapter (Unit Tests)", func() {
 		})
 
 		It("handles provisioning failure", func() {
-			mockProv.MockProvision = func(cluster *clusters.MaptCluster) (*clusters.ClusterProvisionerMetadata, error) {
+			mockProv.MockProvision = func(ctx context.Context, cluster *clusters.MaptCluster) (*clusters.ClusterProvisionerMetadata, error) {
 				return &clusters.ClusterProvisionerMetadata{
 					Type: clusters.KindClusterType,
 					KindMetadata: &clusters.KindMetadata{

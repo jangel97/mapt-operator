@@ -1,12 +1,14 @@
 package clusters
 
 import (
+	"context"
 	"fmt"
 	"os"
 
 	"github.com/mapt-oss/mapt-operator/api/v1alpha1"
-	"github.com/redhat-developer/mapt/pkg/manager/context"
+	maptcontext "github.com/redhat-developer/mapt/pkg/manager/context"
 	instancetypes "github.com/redhat-developer/mapt/pkg/provider/api/compute-request"
+	spotTypes "github.com/redhat-developer/mapt/pkg/provider/api/spot"
 	openshiftsnc "github.com/redhat-developer/mapt/pkg/provider/aws/action/openshift-snc"
 )
 
@@ -15,15 +17,15 @@ var OpenshiftSNCSupportedVersions = []string{
 }
 
 type OpenshiftProvisioner interface {
-	Provision(cluster *v1alpha1.Openshift) (*OpenshiftMetadata, error)
-	Deprovision(cluster *v1alpha1.Openshift) error
+	Provision(ctx context.Context, cluster *v1alpha1.Openshift) (*OpenshiftMetadata, error)
+	Deprovision(ctx context.Context, cluster *v1alpha1.Openshift) error
 }
 
 type openshiftSncProvisioner struct {
 	CloudCredentials *ProvisionCloudCredentials
 }
 
-func (p *openshiftSncProvisioner) Provision(cluster *v1alpha1.Openshift) (*OpenshiftMetadata, error) {
+func (p *openshiftSncProvisioner) Provision(ctx context.Context, cluster *v1alpha1.Openshift) (*OpenshiftMetadata, error) {
 	if !isSupportedOpenshiftVersion(cluster.Spec.OpenshiftClusterConfig.OpenshiftVersion) {
 		return nil, fmt.Errorf("unsupported OpenShift version: %s (supported: %v)", cluster.Spec.OpenshiftClusterConfig.OpenshiftVersion, OpenshiftSNCSupportedVersions)
 	}
@@ -37,7 +39,7 @@ func (p *openshiftSncProvisioner) Provision(cluster *v1alpha1.Openshift) (*Opens
 		return nil, err
 	}
 
-	ctxArgs := p.buildContextArgs(cluster)
+	ctxArgs := p.buildContextArgs(ctx, cluster)
 	sncArgs := p.buildSNCArgs(cluster, pullSecretFile)
 
 	metadata, err := openshiftsnc.Create(ctxArgs, sncArgs)
@@ -48,33 +50,39 @@ func (p *openshiftSncProvisioner) Provision(cluster *v1alpha1.Openshift) (*Opens
 		return nil, fmt.Errorf("received nil metadata from OpenShift SNC creation")
 	}
 
+	// Handle pointer field from OpenshiftSncResultsMetadata
+	var spotPrice float64
+	if metadata.SpotPrice != nil {
+		spotPrice = *metadata.SpotPrice
+	}
+
 	return &OpenshiftMetadata{
 		Username:          metadata.Username,
 		PrivateKey:        metadata.PrivateKey,
 		Host:              metadata.Host,
 		Kubeconfig:        metadata.Kubeconfig,
 		KubeadminPassword: metadata.KubeadminPass,
-		SpotPrice:         *metadata.SpotPrice,
+		SpotPrice:         spotPrice,
 		ConsoleURL:        metadata.ConsoleUrl,
 	}, nil
 }
 
-func (p *openshiftSncProvisioner) Deprovision(cluster *v1alpha1.Openshift) error {
-	return openshiftsnc.Destroy(&context.ContextArgs{
-		ProjectName:           cluster.Name,
-		BackedURL:             fmt.Sprintf("s3://%s/mapt/openshift-snc/%s", p.CloudCredentials.S3BucketName, *cluster.Status.ProvisionId),
-		SpotPriceIncreaseRate: *cluster.Spec.MachineConfig.SpotPriceIncreasePercentage,
-		ForceDestroy:          true,
+func (p *openshiftSncProvisioner) Deprovision(ctx context.Context, cluster *v1alpha1.Openshift) error {
+	return openshiftsnc.Destroy(&maptcontext.ContextArgs{
+		Context:      ctx,
+		ProjectName:  cluster.Name,
+		BackedURL:    fmt.Sprintf("s3://%s/mapt/openshift-snc/%s", p.CloudCredentials.S3BucketName, *cluster.Status.ProvisionId),
+		ForceDestroy: true,
 	})
 }
 
-func (p *openshiftSncProvisioner) buildContextArgs(cluster *v1alpha1.Openshift) *context.ContextArgs {
-	return &context.ContextArgs{
-		ProjectName:           cluster.Name,
-		BackedURL:             fmt.Sprintf("s3://%s/mapt/openshift-snc/%s", p.CloudCredentials.S3BucketName, *cluster.Status.ProvisionId),
-		SpotPriceIncreaseRate: *cluster.Spec.MachineConfig.SpotPriceIncreasePercentage,
-		Tags:                  cluster.Spec.MachineConfig.Tags,
-		ForceDestroy:          true,
+func (p *openshiftSncProvisioner) buildContextArgs(ctx context.Context, cluster *v1alpha1.Openshift) *maptcontext.ContextArgs {
+	return &maptcontext.ContextArgs{
+		Context:      ctx,
+		ProjectName:  cluster.Name,
+		BackedURL:    fmt.Sprintf("s3://%s/mapt/openshift-snc/%s", p.CloudCredentials.S3BucketName, *cluster.Status.ProvisionId),
+		Tags:         cluster.Spec.MachineConfig.Tags,
+		ForceDestroy: true,
 	}
 }
 
@@ -85,7 +93,10 @@ func (p *openshiftSncProvisioner) buildSNCArgs(cluster *v1alpha1.Openshift, pull
 		ComputeRequest: p.buildComputeRequest(cluster),
 		Arch:           cluster.Spec.MachineConfig.Architecture,
 		PullSecretFile: pullSecretFile,
-		Spot:           true,
+		Spot: &spotTypes.SpotArgs{
+			Spot:         true,
+			IncreaseRate: *cluster.Spec.MachineConfig.SpotPriceIncreasePercentage,
+		},
 	}
 }
 

@@ -95,7 +95,7 @@ func (a *adapter) provisionClusterResources() (controller.OperationResult, error
 }
 
 func (a *adapter) runProvisioning() (controller.OperationResult, error) {
-	meta, err := a.provisioner.Provision(&clusters.MaptCluster{
+	meta, err := a.provisioner.Provision(a.ctx, &clusters.MaptCluster{
 		Type: clusters.OpenshiftClusterType, Object: a.openshift,
 	})
 	if err != nil || meta == nil || meta.OpenshiftMetadata == nil {
@@ -183,7 +183,7 @@ func (a *adapter) finalizeOpenshift() error {
 				condition("Ready", metav1.ConditionFalse, "DeprovisionSkipped", "Cluster deletion completed without deprovisioning.").status
 		})
 	}
-	if err := a.provisioner.Deprovision(&clusters.MaptCluster{
+	if err := a.provisioner.Deprovision(a.ctx, &clusters.MaptCluster{
 		Type: clusters.OpenshiftClusterType, Object: a.openshift,
 	}); err != nil {
 		return controllerutils.LogError(a.log, err, "Deprovisioning failed")
